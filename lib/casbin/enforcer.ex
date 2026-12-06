@@ -744,9 +744,7 @@ defmodule Casbin.Enforcer do
   def load_mapping_policies!(%__MODULE__{model: m} = enforcer, fname)
       when is_binary(fname) do
     fname
-    |> File.read!()
-    |> String.split("\n", trim: true)
-    |> Enum.map(&String.split(&1, ~r{,\s*}))
+    |> ReadonlyFileAdapter.read_policy_file()
     |> Enum.map(fn [key | attrs] -> [String.to_atom(key) | attrs] end)
     |> Enum.filter(fn [key | _] -> Model.has_role_mapping?(m, key) end)
     |> Enum.map(fn

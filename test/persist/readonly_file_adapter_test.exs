@@ -45,4 +45,50 @@ defmodule Casbin.Persist.ReadonlyFileAdapterTest do
       assert loaded === expected
     end
   end
+
+  describe "given a policy file written by other tools" do
+    @cfile "../data/rbac.conf" |> Path.expand(__DIR__)
+
+    setup do
+      pfile =
+        Path.join(System.tmp_dir!(), "casbin_ex_policy_#{System.unique_integer([:positive])}.csv")
+
+      File.write!(
+        pfile,
+        "\uFEFFp, reader, blog_post, read\r\n" <>
+          "   \r\n" <>
+          "  # a comment\r\n" <>
+          "p, reader, blog_post, read\r\n" <>
+          ~S|p, "x, y", "say ""hi""", keyMatch(r.obj, p.obj)| <>
+          "\r\n" <>
+          "g, bob, reader\r\n" <>
+          "g, bob, reader\r\n"
+      )
+
+      on_exit(fn -> File.rm(pfile) end)
+      {:ok, pfile: pfile}
+    end
+
+    test "skips the byte order mark, CRLF, blank lines, comments and duplicates", %{pfile: pfile} do
+      assert ReadonlyFileAdapter.new(pfile) |> PersistAdapter.load_policies() ===
+               {:ok,
+                [
+                  ["p", "reader", "blog_post", "read"],
+                  ["p", "x, y", "say \"hi\"", "keyMatch(r.obj, p.obj)"],
+                  ["g", "bob", "reader"]
+                ]}
+    end
+
+    test "loads into the enforcer", %{pfile: pfile} do
+      {:ok, e} = Casbin.Enforcer.init(@cfile)
+
+      e =
+        e
+        |> Casbin.Enforcer.load_policies!(pfile)
+        |> Casbin.Enforcer.load_mapping_policies!(pfile)
+
+      assert Casbin.Enforcer.allow?(e, ["bob", "blog_post", "read"])
+      refute Casbin.Enforcer.allow?(e, ["bob", "blog_post", "create"])
+    end
+  end
 end
