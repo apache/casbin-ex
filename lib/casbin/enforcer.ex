@@ -23,6 +23,8 @@ defmodule Casbin.Enforcer do
   defstruct model: nil,
             policies: [],
             mapping_policies: [],
+            policy_set: MapSet.new(),
+            mapping_policy_set: MapSet.new(),
             role_groups: [],
             env: %{},
             persist_adapter: nil
@@ -40,6 +42,8 @@ defmodule Casbin.Enforcer do
           model: Model.t(),
           policies: [Model.Policy.t()],
           mapping_policies: [String.t()],
+          policy_set: MapSet.t(Model.Policy.t()),
+          mapping_policy_set: MapSet.t(mapping()),
           role_groups: %{atom() => RoleGroup.t()},
           env: map(),
           persist_adapter: PersistAdapter.t()
@@ -141,12 +145,23 @@ defmodule Casbin.Enforcer do
 
   @spec load_policy(t(), {atom(), [String.t()]}) :: t() | {:error, String.t()}
   defp load_policy(
-         %__MODULE__{model: model, policies: policies, persist_adapter: adapter} = enforcer,
+         %__MODULE__{
+           model: model,
+           policies: policies,
+           policy_set: policy_set,
+           persist_adapter: adapter
+         } = enforcer,
          {key, attrs}
        ) do
     with {:ok, policy} <- Model.create_policy(model, {key, attrs}),
-         false <- Enum.member?(policies, policy) do
-      enforcer = %{enforcer | policies: [policy | policies], persist_adapter: adapter}
+         false <- MapSet.member?(policy_set, policy) do
+      enforcer = %{
+        enforcer
+        | policies: [policy | policies],
+          policy_set: MapSet.put(policy_set, policy),
+          persist_adapter: adapter
+      }
+
       {:ok, enforcer}
     else
       {:error, reason} -> {:error, reason}
@@ -168,14 +183,19 @@ defmodule Casbin.Enforcer do
   Removes the policy rule or rules that match from the enforcer.
   """
   def remove_policy(
-        %__MODULE__{model: model, policies: policies, persist_adapter: adapter} = enforcer,
+        %__MODULE__{
+          model: model,
+          policies: policies,
+          policy_set: policy_set,
+          persist_adapter: adapter
+        } = enforcer,
         {key, attrs}
       ) do
     with {:ok, policy} <- Model.create_policy(model, {key, attrs}),
-         true <- Enum.member?(policies, policy),
+         true <- MapSet.member?(policy_set, policy),
          {:ok, _adapter} <- PersistAdapter.remove_policy(adapter, {key, attrs}),
          policies <- Enum.reject(policies, fn p -> p == policy end) do
-      %{enforcer | policies: policies}
+      %{enforcer | policies: policies, policy_set: MapSet.delete(policy_set, policy)}
     else
       false -> {:error, :nonexistent}
       {:error, reason} -> {:error, reason}
@@ -230,15 +250,16 @@ defmodule Casbin.Enforcer do
   """
   @spec remove_filtered_policy(t(), atom(), integer(), keyword()) :: t() | {:error, any()}
   def remove_filtered_policy(
-        %__MODULE__{policies: policies, persist_adapter: adapter} = enforcer,
+        %__MODULE__{policies: policies, policy_set: policy_set, persist_adapter: adapter} =
+          enforcer,
         req_key,
         idx,
         req
       )
       when is_atom(req_key) and is_integer(idx) and is_list(req) do
-    filtered_policies =
+    {removed_policies, filtered_policies} =
       policies
-      |> Enum.reject(fn %{key: key, attrs: attrs} ->
+      |> Enum.split_with(fn %{key: key, attrs: attrs} ->
         attr_values =
           attrs
           |> Enum.map(&elem(&1, 1))
@@ -249,7 +270,12 @@ defmodule Casbin.Enforcer do
 
     case PersistAdapter.remove_filtered_policy(adapter, req_key, idx, req) do
       {:ok, adapter} ->
-        %{enforcer | policies: filtered_policies, persist_adapter: adapter}
+        %{
+          enforcer
+          | policies: filtered_policies,
+            policy_set: Enum.reduce(removed_policies, policy_set, &MapSet.delete(&2, &1)),
+            persist_adapter: adapter
+        }
 
       {:error, reason} ->
         {:error, reason}
@@ -484,6 +510,7 @@ defmodule Casbin.Enforcer do
   defp load_mapping_policy(
          %__MODULE__{
            mapping_policies: mappings,
+           mapping_policy_set: mapping_set,
            role_groups: groups,
            env: env,
            persist_adapter: adapter
@@ -492,12 +519,13 @@ defmodule Casbin.Enforcer do
        )
        when is_atom(mapping_name) and is_binary(role1) and is_binary(role2) do
     with group when not is_nil(group) <- Map.get(groups, mapping_name),
-         false <- Enum.member?(mappings, mapping),
+         false <- MapSet.member?(mapping_set, mapping),
          group <- RoleGroup.add_inheritance(group, {role1, role2}) do
       new_enforcer = %{
         enforcer
         | role_groups: %{groups | mapping_name => group},
           mapping_policies: [mapping | mappings],
+          mapping_policy_set: MapSet.put(mapping_set, mapping),
           persist_adapter: adapter,
           env: %{env | mapping_name => RoleGroup.stub_2(group)}
       }
@@ -517,6 +545,7 @@ defmodule Casbin.Enforcer do
   defp load_mapping_policy(
          %__MODULE__{
            mapping_policies: mappings,
+           mapping_policy_set: mapping_set,
            role_groups: groups,
            env: env,
            persist_adapter: adapter
@@ -525,12 +554,13 @@ defmodule Casbin.Enforcer do
        )
        when is_atom(mapping_name) and is_binary(role1) and is_binary(role2) and is_binary(dom) do
     with group when not is_nil(group) <- Map.get(groups, mapping_name),
-         false <- Enum.member?(mappings, mapping),
+         false <- MapSet.member?(mapping_set, mapping),
          group <- RoleGroup.add_inheritance(group, {{role1, dom}, {role2, dom}}) do
       new_enforcer = %{
         enforcer
         | role_groups: %{groups | mapping_name => group},
           mapping_policies: [mapping | mappings],
+          mapping_policy_set: MapSet.put(mapping_set, mapping),
           persist_adapter: adapter,
           env: %{env | mapping_name => RoleGroup.stub_3(group)}
       }
@@ -734,6 +764,7 @@ defmodule Casbin.Enforcer do
   def remove_mapping_policy(
         %__MODULE__{
           mapping_policies: mappings,
+          mapping_policy_set: mapping_set,
           role_groups: groups,
           env: env,
           persist_adapter: adapter
@@ -749,6 +780,7 @@ defmodule Casbin.Enforcer do
         enforcer
         | role_groups: %{groups | mapping_name => group},
           mapping_policies: mappings,
+          mapping_policy_set: MapSet.delete(mapping_set, mapping),
           persist_adapter: adapter,
           env: %{env | mapping_name => RoleGroup.stub_2(group)}
       }
@@ -763,6 +795,7 @@ defmodule Casbin.Enforcer do
   def remove_mapping_policy(
         %__MODULE__{
           mapping_policies: mappings,
+          mapping_policy_set: mapping_set,
           role_groups: groups,
           env: env,
           persist_adapter: adapter
@@ -779,6 +812,7 @@ defmodule Casbin.Enforcer do
         enforcer
         | role_groups: %{groups | mapping_name => group},
           mapping_policies: mappings,
+          mapping_policy_set: MapSet.delete(mapping_set, mapping),
           persist_adapter: adapter,
           env: %{env | mapping_name => RoleGroup.stub_3(group)}
       }
