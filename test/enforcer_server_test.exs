@@ -98,6 +98,21 @@ defmodule Casbin.EnforcerServerTest do
     end
   end
 
+  describe "batch policy management" do
+    test "adds and removes policies together", %{ename: ename} do
+      {:ok, _pid} = EnforcerSupervisor.start_enforcer(ename, @cfile)
+
+      rules = [{:p, ["alice", "blog_post", "read"]}, {:p, ["bob", "blog_post", "read"]}]
+      :ok = EnforcerServer.add_policies(ename, rules)
+      assert EnforcerServer.add_policies(ename, rules) === {:error, :already_existed}
+      assert EnforcerServer.allow?(ename, ["bob", "blog_post", "read"]) === true
+
+      :ok = EnforcerServer.remove_policies(ename, rules)
+      assert EnforcerServer.remove_policies(ename, rules) === {:error, :nonexistent}
+      assert EnforcerServer.allow?(ename, ["alice", "blog_post", "read"]) === false
+    end
+  end
+
   # The registry drops a dead enforcer asynchronously, so waiting for *a*
   # process under `ename` can still hand back the pid that was just killed.
   # Wait for the replacement instead.

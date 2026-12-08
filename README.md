@@ -352,7 +352,23 @@ EnforcerServer.add_policy(ename, {:p, ["bob", "data", "write"]})
 
 # This mapping is also auto-saved
 EnforcerServer.add_mapping_policy(ename, {:g, "carol", "admin"})
+
+# Add or remove several rules in one call
+EnforcerServer.add_policies(ename, [
+  {:p, ["dave", "data", "read"]},
+  {:p, ["dave", "data", "write"]}
+])
+
+EnforcerServer.remove_mapping_policies(ename, [
+  {:g, "carol", "admin"},
+  {:g, "erin", "admin"}
+])
 ```
+
+`add_policies/2` and `add_mapping_policies/2` add the rules all together or
+not at all, returning `{:error, :already_existed}` if any of them already
+exists. `remove_policies/2` skips rules that don't exist and returns
+`{:error, :nonexistent}` only if none of them does.
 
 ### Application Startup Pattern
 

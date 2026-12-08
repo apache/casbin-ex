@@ -214,6 +214,166 @@ defmodule Casbin.Enforcer do
   end
 
   @doc """
+  Adds the policy rules in `rules` to the enforcer, where each rule is a
+  `{key, attr_values}` tuple as in `add_policy/2`.
+
+  The rules are added all together or not at all: if any of them already
+  exists, `{:error, :already_existed}` is returned and nothing is added.
+
+  ## Examples
+
+      iex> cfile = "../../test/data/rbac.conf" |> Path.expand(__DIR__)
+      ...> {:ok, e} = Enforcer.init(cfile)
+      ...> e = Enforcer.add_policies(e, [
+      ...>   {:p, ["admin", "blog_post", "write"]},
+      ...>   {:p, ["reader", "blog_post", "read"]}
+      ...> ])
+      ...> Enforcer.list_policies(e) |> length()
+      2
+
+      iex> cfile = "../../test/data/rbac.conf" |> Path.expand(__DIR__)
+      ...> {:ok, e} = Enforcer.init(cfile)
+      ...> e = Enforcer.add_policy(e, {:p, ["admin", "blog_post", "write"]})
+      ...> Enforcer.add_policies(e, [
+      ...>   {:p, ["reader", "blog_post", "read"]},
+      ...>   {:p, ["admin", "blog_post", "write"]}
+      ...> ])
+      {:error, :already_existed}
+  """
+  @spec add_policies(t(), [{atom(), [String.t()]}]) :: t() | {:error, any()}
+  def add_policies(
+        %__MODULE__{
+          model: model,
+          policies: policies,
+          policy_set: policy_set,
+          persist_adapter: adapter
+        } = enforcer,
+        rules
+      )
+      when is_list(rules) do
+    with {:ok, pairs} <- create_policies(model, rules),
+         pairs <- Enum.uniq_by(pairs, &elem(&1, 1)),
+         new_policies <- Enum.map(pairs, &elem(&1, 1)),
+         false <- Enum.any?(new_policies, &MapSet.member?(policy_set, &1)),
+         {:ok, adapter} <-
+           persist_each(adapter, Enum.map(pairs, &elem(&1, 0)), &PersistAdapter.add_policy/2) do
+      %{
+        enforcer
+        | policies: Enum.reverse(new_policies, policies),
+          policy_set: Enum.into(new_policies, policy_set),
+          persist_adapter: adapter
+      }
+    else
+      true -> {:error, :already_existed}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @spec add_policies!(t(), [{atom(), [String.t()]}]) :: t()
+  def add_policies!(%__MODULE__{} = enforcer, rules) when is_list(rules) do
+    case add_policies(enforcer, rules) do
+      {:error, reason} ->
+        raise ArgumentError, message: reason
+
+      enforcer ->
+        enforcer
+    end
+  end
+
+  @doc """
+  Removes the policy rules in `rules` from the enforcer, where each rule is a
+  `{key, attr_values}` tuple as in `remove_policy/2`.
+
+  Rules that don't exist are skipped. If none of them exists,
+  `{:error, :nonexistent}` is returned.
+
+  ## Examples
+
+      iex> cfile = "../../test/data/rbac.conf" |> Path.expand(__DIR__)
+      ...> {:ok, e} = Enforcer.init(cfile)
+      ...> e = Enforcer.add_policy(e, {:p, ["admin", "blog_post", "write"]})
+      ...> e = Enforcer.add_policy(e, {:p, ["reader", "blog_post", "read"]})
+      ...> e = Enforcer.add_policy(e, {:p, ["admin", "blog_post", "delete"]})
+      ...> e = Enforcer.remove_policies(e, [
+      ...>   {:p, ["admin", "blog_post", "write"]},
+      ...>   {:p, ["admin", "blog_post", "delete"]},
+      ...>   {:p, ["admin", "comment", "delete"]}
+      ...> ])
+      ...> Enforcer.list_policies(e)
+      [
+        %Casbin.Model.Policy{
+          key: :p,
+          attrs: [sub: "reader", obj: "blog_post", act: "read", eft: "allow"]
+        }
+      ]
+  """
+  @spec remove_policies(t(), [{atom(), [String.t()]}]) :: t() | {:error, any()}
+  def remove_policies(
+        %__MODULE__{
+          model: model,
+          policies: policies,
+          policy_set: policy_set,
+          persist_adapter: adapter
+        } = enforcer,
+        rules
+      )
+      when is_list(rules) do
+    with {:ok, pairs} <- create_policies(model, rules),
+         [_ | _] = pairs <-
+           pairs
+           |> Enum.uniq_by(&elem(&1, 1))
+           |> Enum.filter(&MapSet.member?(policy_set, elem(&1, 1))),
+         {:ok, adapter} <-
+           persist_each(adapter, Enum.map(pairs, &elem(&1, 0)), &PersistAdapter.remove_policy/2) do
+      removed = MapSet.new(pairs, &elem(&1, 1))
+
+      %{
+        enforcer
+        | policies: Enum.reject(policies, &MapSet.member?(removed, &1)),
+          policy_set: MapSet.difference(policy_set, removed),
+          persist_adapter: adapter
+      }
+    else
+      [] -> {:error, :nonexistent}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @spec remove_policies!(t(), [{atom(), [String.t()]}]) :: t()
+  def remove_policies!(%__MODULE__{} = enforcer, rules) when is_list(rules) do
+    case remove_policies(enforcer, rules) do
+      {:error, reason} ->
+        raise ArgumentError, message: reason
+
+      enforcer ->
+        enforcer
+    end
+  end
+
+  defp create_policies(model, rules) do
+    rules
+    |> Enum.reduce_while({:ok, []}, fn rule, {:ok, acc} ->
+      case Model.create_policy(model, rule) do
+        {:ok, policy} -> {:cont, {:ok, [{rule, policy} | acc]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+    |> case do
+      {:ok, acc} -> {:ok, Enum.reverse(acc)}
+      error -> error
+    end
+  end
+
+  defp persist_each(adapter, rules, fun) do
+    Enum.reduce_while(rules, {:ok, adapter}, fn rule, {:ok, adapter} ->
+      case fun.(adapter, rule) do
+        {:ok, adapter} -> {:cont, {:ok, adapter}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  @doc """
   Removes policies with attributes that match the filter fields
   starting at the index.any()
 
@@ -846,6 +1006,187 @@ defmodule Casbin.Enforcer do
       enforcer ->
         enforcer
     end
+  end
+
+  @doc """
+  Adds the mapping policies in `mappings` to the enforcer, where each mapping
+  is a `{mapping_name, role1, role2}` or `{mapping_name, role1, role2, dom}`
+  tuple as in `add_mapping_policy/2`.
+
+  The mappings are added all together or not at all: if any of them already
+  exists, `{:error, :already_existed}` is returned and nothing is added.
+
+  ## Examples
+
+      iex> cfile = "../../test/data/rbac.conf" |> Path.expand(__DIR__)
+      ...> {:ok, e} = Enforcer.init(cfile)
+      ...> e = Enforcer.add_mapping_policies(e, [{:g, "bob", "admin"}, {:g, "admin", "author"}])
+      ...> %Enforcer{env: %{g: g}} = e
+      ...> g.("bob", "author")
+      true
+
+      iex> cfile = "../../test/data/rbac.conf" |> Path.expand(__DIR__)
+      ...> {:ok, e} = Enforcer.init(cfile)
+      ...> e = Enforcer.add_mapping_policy(e, {:g, "bob", "admin"})
+      ...> Enforcer.add_mapping_policies(e, [{:g, "alice", "admin"}, {:g, "bob", "admin"}])
+      {:error, :already_existed}
+  """
+  @spec add_mapping_policies(t(), [mapping()]) :: t() | {:error, any()}
+  def add_mapping_policies(
+        %__MODULE__{
+          mapping_policies: mappings,
+          mapping_policy_set: mapping_set,
+          persist_adapter: adapter
+        } = enforcer,
+        new_mappings
+      )
+      when is_list(new_mappings) do
+    new_mappings = Enum.uniq(new_mappings)
+
+    with :ok <- check_mappings(enforcer, new_mappings),
+         false <- Enum.any?(new_mappings, &MapSet.member?(mapping_set, &1)),
+         {:ok, adapter} <-
+           persist_each(
+             adapter,
+             Enum.map(new_mappings, &mapping_rule/1),
+             &PersistAdapter.add_policy/2
+           ) do
+      enforcer = update_role_groups(enforcer, new_mappings, &RoleGroup.add_inheritance/2)
+
+      %{
+        enforcer
+        | mapping_policies: Enum.reverse(new_mappings, mappings),
+          mapping_policy_set: Enum.into(new_mappings, mapping_set),
+          persist_adapter: adapter
+      }
+    else
+      true -> {:error, :already_existed}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @spec add_mapping_policies!(t(), [mapping()]) :: t()
+  def add_mapping_policies!(%__MODULE__{} = enforcer, mappings) when is_list(mappings) do
+    case add_mapping_policies(enforcer, mappings) do
+      {:error, reason} ->
+        raise ArgumentError, message: reason
+
+      enforcer ->
+        enforcer
+    end
+  end
+
+  @doc """
+  Removes the mapping policies in `mappings` and their role inheritance from
+  the enforcer and from storage, where each mapping is a
+  `{mapping_name, role1, role2}` or `{mapping_name, role1, role2, dom}` tuple
+  as in `remove_mapping_policy/2`.
+
+  ## Examples
+
+      iex> cfile = "../../test/data/rbac.conf" |> Path.expand(__DIR__)
+      ...> {:ok, e} = Enforcer.init(cfile)
+      ...> e = Enforcer.add_mapping_policies(e, [
+      ...>   {:g, "bob", "admin"},
+      ...>   {:g, "alice", "admin"},
+      ...>   {:g, "admin", "author"}
+      ...> ])
+      ...> e = Enforcer.remove_mapping_policies(e, [{:g, "bob", "admin"}, {:g, "admin", "author"}])
+      ...> Enforcer.list_mapping_policies(e)
+      [{:g, "alice", "admin"}]
+  """
+  @spec remove_mapping_policies(t(), [mapping()]) :: t() | {:error, any()}
+  def remove_mapping_policies(
+        %__MODULE__{
+          mapping_policies: mappings,
+          mapping_policy_set: mapping_set,
+          persist_adapter: adapter
+        } = enforcer,
+        removed_mappings
+      )
+      when is_list(removed_mappings) do
+    removed_mappings = Enum.uniq(removed_mappings)
+
+    with :ok <- check_mappings(enforcer, removed_mappings),
+         {:ok, adapter} <-
+           persist_each(
+             adapter,
+             Enum.map(removed_mappings, &mapping_rule/1),
+             &PersistAdapter.remove_policy/2
+           ) do
+      removed = MapSet.new(removed_mappings)
+      enforcer = update_role_groups(enforcer, removed_mappings, &RoleGroup.remove_inheritance/2)
+
+      %{
+        enforcer
+        | mapping_policies: Enum.reject(mappings, &MapSet.member?(removed, &1)),
+          mapping_policy_set: MapSet.difference(mapping_set, removed),
+          persist_adapter: adapter
+      }
+    end
+  end
+
+  @spec remove_mapping_policies!(t(), [mapping()]) :: t()
+  def remove_mapping_policies!(%__MODULE__{} = enforcer, mappings) when is_list(mappings) do
+    case remove_mapping_policies(enforcer, mappings) do
+      {:error, reason} ->
+        raise ArgumentError, message: reason
+
+      enforcer ->
+        enforcer
+    end
+  end
+
+  defp check_mappings(%__MODULE__{role_groups: groups}, mappings) do
+    Enum.find_value(mappings, :ok, fn mapping ->
+      cond do
+        not valid_mapping?(mapping) ->
+          {:error, "invalid mapping: #{inspect(mapping)}"}
+
+        not Map.has_key?(groups, elem(mapping, 0)) ->
+          {:error, "mapping name not found: `#{elem(mapping, 0)}`"}
+
+        true ->
+          nil
+      end
+    end)
+  end
+
+  defp valid_mapping?({name, role1, role2})
+       when is_atom(name) and is_binary(role1) and is_binary(role2),
+       do: true
+
+  defp valid_mapping?({name, role1, role2, dom})
+       when is_atom(name) and is_binary(role1) and is_binary(role2) and is_binary(dom),
+       do: true
+
+  defp valid_mapping?(_mapping), do: false
+
+  defp mapping_rule(mapping) do
+    [name | attrs] = Tuple.to_list(mapping)
+    {name, attrs}
+  end
+
+  defp mapping_edge({_name, role1, role2}), do: {role1, role2}
+  defp mapping_edge({_name, role1, role2, dom}), do: {{role1, dom}, {role2, dom}}
+
+  defp mapping_stub(group, {_name, _role1, _role2}), do: RoleGroup.stub_2(group)
+  defp mapping_stub(group, {_name, _role1, _role2, _dom}), do: RoleGroup.stub_3(group)
+
+  defp update_role_groups(%__MODULE__{role_groups: groups, env: env} = enforcer, mappings, fun) do
+    {groups, last_mappings} =
+      Enum.reduce(mappings, {groups, %{}}, fn mapping, {groups, last_mappings} ->
+        name = elem(mapping, 0)
+        group = fun.(Map.fetch!(groups, name), mapping_edge(mapping))
+        {%{groups | name => group}, Map.put(last_mappings, name, mapping)}
+      end)
+
+    env =
+      Enum.reduce(last_mappings, env, fn {name, mapping}, env ->
+        %{env | name => mapping_stub(Map.fetch!(groups, name), mapping)}
+      end)
+
+    %{enforcer | role_groups: groups, env: env}
   end
 
   @doc """

@@ -76,6 +76,24 @@ defmodule Casbin.EnforcerServer do
   end
 
   @doc """
+  Adds the policy rules in `rules`, each a `{key, attr_values}` tuple, to the enforcer.
+
+  See `Enforcer.add_policies/2` for more information.
+  """
+  def add_policies(ename, rules) when is_list(rules) do
+    GenServer.call(via_tuple(ename), {:add_policies, rules})
+  end
+
+  @doc """
+  Removes the policy rules in `rules`, each a `{key, attr_values}` tuple, from the enforcer.
+
+  See `Enforcer.remove_policies/2` for more information.
+  """
+  def remove_policies(ename, rules) when is_list(rules) do
+    GenServer.call(via_tuple(ename), {:remove_policies, rules})
+  end
+
+  @doc """
   Loads policy rules from the configured persist adapter and adds them
   to the enforcer.
 
@@ -186,6 +204,24 @@ defmodule Casbin.EnforcerServer do
       via_tuple(ename),
       {:remove_mapping_policy, {mapping_name, role1, role2, dom}}
     )
+  end
+
+  @doc """
+  Adds the mapping policies in `mappings` and their role inheritance.
+
+  See `Enforcer.add_mapping_policies/2` for more details.
+  """
+  def add_mapping_policies(ename, mappings) when is_list(mappings) do
+    GenServer.call(via_tuple(ename), {:add_mapping_policies, mappings})
+  end
+
+  @doc """
+  Removes the mapping policies in `mappings` and their role inheritance.
+
+  See `Enforcer.remove_mapping_policies/2` for more details.
+  """
+  def remove_mapping_policies(ename, mappings) when is_list(mappings) do
+    GenServer.call(via_tuple(ename), {:remove_mapping_policies, mappings})
   end
 
   @doc """
@@ -336,6 +372,23 @@ defmodule Casbin.EnforcerServer do
       {:ok, new_enforcer} ->
         :ets.insert(:enforcers_table, {self_name(), new_enforcer})
         {:reply, :ok, new_enforcer}
+
+      new_enforcer ->
+        :ets.insert(:enforcers_table, {self_name(), new_enforcer})
+        {:reply, :ok, new_enforcer}
+    end
+  end
+
+  def handle_call({batch, items}, _from, enforcer)
+      when batch in [
+             :add_policies,
+             :remove_policies,
+             :add_mapping_policies,
+             :remove_mapping_policies
+           ] do
+    case apply(Enforcer, batch, [enforcer, items]) do
+      {:error, reason} ->
+        {:reply, {:error, reason}, enforcer}
 
       new_enforcer ->
         :ets.insert(:enforcers_table, {self_name(), new_enforcer})
