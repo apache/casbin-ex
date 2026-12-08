@@ -1258,15 +1258,24 @@ defmodule Casbin.Enforcer do
           mapping_policies: mapping_policies
         } = enforcer
       ) do
-    policies =
-      mapping_policies
-      |> Enum.map(&Tuple.to_list(&1))
-      |> Enum.map(fn [key | attrs] -> %{key: key, attrs: attrs} end)
-      |> Enum.concat(policies)
+    rules =
+      Enum.map(Enum.reverse(mapping_policies), &mapping_rule/1) ++
+        Enum.map(Enum.reverse(policies), &policy_rule/1)
 
-    case PersistAdapter.save_policies(adapter, policies) do
-      {:error, errors} -> {:error, errors}
-      adapter -> %{enforcer | persist_adapter: adapter}
+    case PersistAdapter.save_policies(adapter, rules) do
+      {:ok, adapter} -> %{enforcer | persist_adapter: adapter}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # Turns a policy back into the `{key, attr_values}` form `add_policy/2` takes,
+  # leaving out the default `allow` effect.
+  defp policy_rule(%Model.Policy{key: key, attrs: attrs}) do
+    values = Keyword.values(attrs)
+
+    case List.last(values) do
+      "allow" -> {key, Enum.drop(values, -1)}
+      _eft -> {key, values}
     end
   end
 

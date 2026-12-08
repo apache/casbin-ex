@@ -194,6 +194,25 @@ defmodule Casbin.Persist.EctoAdapter do
     repo
   end
 
+  # Inserts a rule inside a transaction and rolls the transaction back if the
+  # database rejects it. on_conflict: :nothing tolerates a rule that a race or
+  # an EnforcerServer restart has already written.
+  @doc false
+  def insert_or_rollback(repo, policy) do
+    case repo.insert(CasbinRule.create_changeset(policy), on_conflict: :nothing) do
+      {:ok, _casbin} -> :ok
+      {:error, changeset} -> repo.rollback(changeset.errors)
+    end
+  end
+
+  @doc false
+  def in_transaction(repo, adapter, fun) do
+    case repo.transaction(fun) do
+      {:ok, _result} -> {:ok, adapter}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   defimpl Casbin.Persist.PersistAdapter, for: Casbin.Persist.EctoAdapter do
     alias Casbin.Persist.EctoAdapter
 
@@ -374,23 +393,11 @@ defmodule Casbin.Persist.EctoAdapter do
 
     def save_policies(adapter, policies) do
       repo = EctoAdapter.get_repo(adapter)
-      repo.transaction(fn -> insert_policies(repo, adapter, policies) end)
-    end
 
-    defp insert_policies(repo, adapter, policies) do
-      repo.delete_all(CasbinRule)
-      Enum.each(policies, &insert_policy(repo, adapter, &1))
-    end
-
-    defp insert_policy(repo, adapter, policy) do
-      changeset = CasbinRule.create_changeset(policy)
-
-      # on_conflict: :nothing — same rationale as add_policy/2: save_policies/2
-      # truncates then re-inserts all rules; a race or restart can cause duplicates.
-      case repo.insert(changeset, on_conflict: :nothing) do
-        {:ok, _casbin} -> adapter
-        {:error, changeset} -> {:error, changeset.errors}
-      end
+      EctoAdapter.in_transaction(repo, adapter, fn ->
+        repo.delete_all(CasbinRule)
+        Enum.each(policies, &EctoAdapter.insert_or_rollback(repo, &1))
+      end)
     end
   end
 
@@ -415,16 +422,9 @@ defmodule Casbin.Persist.EctoAdapter do
     def add_policies(adapter, policies) do
       repo = EctoAdapter.get_repo(adapter)
 
-      in_transaction(repo, adapter, fn ->
-        Enum.each(policies, &insert_or_rollback(repo, &1))
+      EctoAdapter.in_transaction(repo, adapter, fn ->
+        Enum.each(policies, &EctoAdapter.insert_or_rollback(repo, &1))
       end)
-    end
-
-    defp insert_or_rollback(repo, policy) do
-      case repo.insert(CasbinRule.create_changeset(policy), on_conflict: :nothing) do
-        {:ok, _casbin} -> :ok
-        {:error, changeset} -> repo.rollback(changeset.errors)
-      end
     end
 
     @doc """
@@ -444,16 +444,9 @@ defmodule Casbin.Persist.EctoAdapter do
     def remove_policies(adapter, policies) do
       repo = EctoAdapter.get_repo(adapter)
 
-      in_transaction(repo, adapter, fn ->
+      EctoAdapter.in_transaction(repo, adapter, fn ->
         Enum.each(policies, &repo.delete_all(CasbinRule.changeset_to_queryable(&1)))
       end)
-    end
-
-    defp in_transaction(repo, adapter, fun) do
-      case repo.transaction(fun) do
-        {:ok, _result} -> {:ok, adapter}
-        {:error, reason} -> {:error, reason}
-      end
     end
   end
 end

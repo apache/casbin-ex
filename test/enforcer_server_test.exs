@@ -98,6 +98,18 @@ defmodule Casbin.EnforcerServerTest do
     end
   end
 
+  describe "save_policies/1" do
+    test "keeps the enforcer usable afterwards", %{ename: ename} do
+      {:ok, _pid} = EnforcerSupervisor.start_enforcer(ename, @cfile)
+
+      :ok = EnforcerServer.add_policy(ename, {:p, ["alice", "blog_post", "read"]})
+      :ok = EnforcerServer.save_policies(ename)
+      :ok = EnforcerServer.add_policy(ename, {:p, ["bob", "blog_post", "read"]})
+
+      assert EnforcerServer.allow?(ename, ["bob", "blog_post", "read"]) === true
+    end
+  end
+
   describe "batch policy management" do
     test "adds and removes policies together", %{ename: ename} do
       {:ok, _pid} = EnforcerSupervisor.start_enforcer(ename, @cfile)

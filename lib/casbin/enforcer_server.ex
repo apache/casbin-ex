@@ -420,9 +420,14 @@ defmodule Casbin.EnforcerServer do
   end
 
   def handle_call({:save_policies}, _from, enforcer) do
-    new_enforcer = enforcer |> Enforcer.save_policies()
-    :ets.insert(:enforcers_table, {self_name(), new_enforcer})
-    {:reply, :ok, new_enforcer}
+    case Enforcer.save_policies(enforcer) do
+      {:error, reason} ->
+        {:reply, {:error, reason}, enforcer}
+
+      new_enforcer ->
+        :ets.insert(:enforcers_table, {self_name(), new_enforcer})
+        {:reply, :ok, new_enforcer}
+    end
   end
 
   def handle_call({:add_mapping_policy, mapping}, _from, enforcer) do

@@ -40,6 +40,14 @@ defmodule Casbin.Persist.EctoBatchTest do
 
     def insert(changeset, _opts), do: {:error, changeset}
 
+    def all(CasbinRule), do: rows()
+
+    def delete_all(CasbinRule) do
+      count = length(rows())
+      Process.put(:tx_rows, [])
+      {count, nil}
+    end
+
     def delete_all(%Ecto.Query{wheres: wheres}) do
       calls = Process.get(:tx_delete_calls, 0) + 1
       Process.put(:tx_delete_calls, calls)
@@ -156,6 +164,64 @@ defmodule Casbin.Persist.EctoBatchTest do
 
       assert TxRepo.rows() == []
       assert Enforcer.list_mapping_policies(e) == []
+    end
+  end
+
+  describe "save_policies/1 with EctoAdapter" do
+    test "writes rules that load back into the same enforcer", %{e: e} do
+      e =
+        e
+        |> Enforcer.add_policies([
+          {:p, ["admin", "blog_post", "write"]},
+          {:p, ["bob", "blog_post", "write", "deny"]}
+        ])
+        |> Enforcer.add_mapping_policies([{:g, "alice", "admin"}, {:g, "bob", "admin"}])
+
+      Process.put(:tx_rows, [])
+      saved = Enforcer.save_policies(e)
+
+      assert %EctoAdapter{} = saved.persist_adapter
+
+      assert TxRepo.rule_lists() == [
+               ["g", "alice", "admin"],
+               ["g", "bob", "admin"],
+               ["p", "admin", "blog_post", "write"],
+               ["p", "bob", "blog_post", "write", "deny"]
+             ]
+
+      {:ok, loaded} = Enforcer.init(@cfile, EctoAdapter.new(TxRepo))
+      loaded = loaded |> Enforcer.load_policies!() |> Enforcer.load_mapping_policies!()
+
+      assert loaded.policy_set == e.policy_set
+      assert loaded.mapping_policy_set == e.mapping_policy_set
+      assert Enforcer.allow?(loaded, ["alice", "blog_post", "write"])
+
+      for req <- [["bob", "blog_post", "write"], ["carol", "blog_post", "write"]] do
+        assert Enforcer.allow?(loaded, req) == Enforcer.allow?(e, req)
+      end
+    end
+
+    test "keeps the enforcer usable afterwards", %{e: e} do
+      e =
+        e
+        |> Enforcer.add_policy({:p, ["admin", "blog_post", "write"]})
+        |> Enforcer.save_policies()
+
+      e = Enforcer.add_policy(e, {:p, ["admin", "blog_post", "read"]})
+
+      assert length(Enforcer.list_policies(e)) == 2
+      assert length(TxRepo.rows()) == 2
+    end
+
+    test "keeps the stored rules when an insert fails", %{e: e} do
+      e = Enforcer.add_policy(e, {:p, ["admin", "blog_post", "write"]})
+      e = %{e | persist_adapter: ReadonlyFileAdapter.new()}
+      e = Enforcer.add_mapping_policy(e, {:g, "carol", ""})
+      e = %{e | persist_adapter: EctoAdapter.new(TxRepo)}
+
+      assert {:error, [v1: _]} = Enforcer.save_policies(e)
+      assert TxRepo.rule_lists() == [["p", "admin", "blog_post", "write"]]
+      assert_raise RuntimeError, fn -> Enforcer.save_policies!(e) end
     end
   end
 end
