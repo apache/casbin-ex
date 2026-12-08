@@ -31,6 +31,7 @@ defmodule Casbin.Enforcer do
 
   alias Casbin.Internal.RoleGroup
   alias Casbin.Model
+  alias Casbin.Persist.BatchAdapter
   alias Casbin.Persist.PersistAdapter
   alias Casbin.Persist.ReadonlyFileAdapter
 
@@ -256,7 +257,7 @@ defmodule Casbin.Enforcer do
          new_policies <- Enum.map(pairs, &elem(&1, 1)),
          false <- Enum.any?(new_policies, &MapSet.member?(policy_set, &1)),
          {:ok, adapter} <-
-           persist_each(adapter, Enum.map(pairs, &elem(&1, 0)), &PersistAdapter.add_policy/2) do
+           BatchAdapter.add_policies(adapter, Enum.map(pairs, &elem(&1, 0))) do
       %{
         enforcer
         | policies: Enum.reverse(new_policies, policies),
@@ -324,7 +325,7 @@ defmodule Casbin.Enforcer do
            |> Enum.uniq_by(&elem(&1, 1))
            |> Enum.filter(&MapSet.member?(policy_set, elem(&1, 1))),
          {:ok, adapter} <-
-           persist_each(adapter, Enum.map(pairs, &elem(&1, 0)), &PersistAdapter.remove_policy/2) do
+           BatchAdapter.remove_policies(adapter, Enum.map(pairs, &elem(&1, 0))) do
       removed = MapSet.new(pairs, &elem(&1, 1))
 
       %{
@@ -362,15 +363,6 @@ defmodule Casbin.Enforcer do
       {:ok, acc} -> {:ok, Enum.reverse(acc)}
       error -> error
     end
-  end
-
-  defp persist_each(adapter, rules, fun) do
-    Enum.reduce_while(rules, {:ok, adapter}, fn rule, {:ok, adapter} ->
-      case fun.(adapter, rule) do
-        {:ok, adapter} -> {:cont, {:ok, adapter}}
-        {:error, reason} -> {:halt, {:error, reason}}
-      end
-    end)
   end
 
   @doc """
@@ -1046,11 +1038,7 @@ defmodule Casbin.Enforcer do
     with :ok <- check_mappings(enforcer, new_mappings),
          false <- Enum.any?(new_mappings, &MapSet.member?(mapping_set, &1)),
          {:ok, adapter} <-
-           persist_each(
-             adapter,
-             Enum.map(new_mappings, &mapping_rule/1),
-             &PersistAdapter.add_policy/2
-           ) do
+           BatchAdapter.add_policies(adapter, Enum.map(new_mappings, &mapping_rule/1)) do
       enforcer = update_role_groups(enforcer, new_mappings, &RoleGroup.add_inheritance/2)
 
       %{
@@ -1109,11 +1097,7 @@ defmodule Casbin.Enforcer do
 
     with :ok <- check_mappings(enforcer, removed_mappings),
          {:ok, adapter} <-
-           persist_each(
-             adapter,
-             Enum.map(removed_mappings, &mapping_rule/1),
-             &PersistAdapter.remove_policy/2
-           ) do
+           BatchAdapter.remove_policies(adapter, Enum.map(removed_mappings, &mapping_rule/1)) do
       removed = MapSet.new(removed_mappings)
       enforcer = update_role_groups(enforcer, removed_mappings, &RoleGroup.remove_inheritance/2)
 

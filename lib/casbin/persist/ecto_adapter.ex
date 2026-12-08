@@ -393,4 +393,67 @@ defmodule Casbin.Persist.EctoAdapter do
       end
     end
   end
+
+  defimpl Casbin.Persist.BatchAdapter, for: Casbin.Persist.EctoAdapter do
+    alias Casbin.Persist.EctoAdapter
+
+    @doc """
+    Inserts the policy rules in one transaction: if any insert fails, none
+    of them is kept.
+
+    ## Examples
+
+        iex> Casbin.Persist.BatchAdapter.add_policies(
+        ...>    %Casbin.Persist.EctoAdapter{},
+        ...>    [{:p, ["user", "file", "read"]}])
+        ...> {:error, "repo is not set"}
+    """
+    def add_policies(%EctoAdapter{repo: nil, get_dynamic_repo: nil}, _policies) do
+      {:error, "repo is not set"}
+    end
+
+    def add_policies(adapter, policies) do
+      repo = EctoAdapter.get_repo(adapter)
+
+      in_transaction(repo, adapter, fn ->
+        Enum.each(policies, &insert_or_rollback(repo, &1))
+      end)
+    end
+
+    defp insert_or_rollback(repo, policy) do
+      case repo.insert(CasbinRule.create_changeset(policy), on_conflict: :nothing) do
+        {:ok, _casbin} -> :ok
+        {:error, changeset} -> repo.rollback(changeset.errors)
+      end
+    end
+
+    @doc """
+    Deletes the rows matching each policy rule in one transaction.
+
+    ## Examples
+
+        iex> Casbin.Persist.BatchAdapter.remove_policies(
+        ...>    %Casbin.Persist.EctoAdapter{},
+        ...>    [{:p, ["user", "file", "read"]}])
+        ...> {:error, "repo is not set"}
+    """
+    def remove_policies(%EctoAdapter{repo: nil, get_dynamic_repo: nil}, _policies) do
+      {:error, "repo is not set"}
+    end
+
+    def remove_policies(adapter, policies) do
+      repo = EctoAdapter.get_repo(adapter)
+
+      in_transaction(repo, adapter, fn ->
+        Enum.each(policies, &repo.delete_all(CasbinRule.changeset_to_queryable(&1)))
+      end)
+    end
+
+    defp in_transaction(repo, adapter, fun) do
+      case repo.transaction(fun) do
+        {:ok, _result} -> {:ok, adapter}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
 end

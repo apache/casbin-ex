@@ -368,7 +368,9 @@ EnforcerServer.remove_mapping_policies(ename, [
 `add_policies/2` and `add_mapping_policies/2` add the rules all together or
 not at all, returning `{:error, :already_existed}` if any of them already
 exists. `remove_policies/2` skips rules that don't exist and returns
-`{:error, :nonexistent}` only if none of them does.
+`{:error, :nonexistent}` only if none of them does. With `EctoAdapter` each
+batch is written in one database transaction, so a failed write leaves
+neither the database nor the enforcer changed.
 
 ### Application Startup Pattern
 
