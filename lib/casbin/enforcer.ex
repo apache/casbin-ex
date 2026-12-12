@@ -525,7 +525,7 @@ defmodule Casbin.Enforcer do
     case PersistAdapter.load_policies(adapter) do
       {:ok, policies} ->
         policies
-        |> Enum.map(fn [key | attrs] -> [String.to_atom(key) | attrs] end)
+        |> Enum.map(&policy_key_to_atom!/1)
         |> Enum.filter(fn [key | _] -> Model.has_policy_key?(m, key) end)
         |> Enum.map(fn [key | attrs] -> {key, attrs} end)
         |> Enum.reduce(enforcer, &load_policy!(&2, &1))
@@ -541,7 +541,7 @@ defmodule Casbin.Enforcer do
     case PersistAdapter.load_policies(adapter) do
       {:ok, policies} ->
         policies
-        |> Enum.map(fn [key | attrs] -> [String.to_atom(key) | attrs] end)
+        |> Enum.map(&policy_key_to_atom!/1)
         |> Enum.filter(fn [key | _] -> Model.has_policy_key?(m, key) end)
         |> Enum.map(fn [key | attrs] -> {key, attrs} end)
         |> Enum.reduce(enforcer, &load_policy!(&2, &1))
@@ -572,7 +572,7 @@ defmodule Casbin.Enforcer do
     case PersistAdapter.load_filtered_policy(adapter, filter) do
       {:ok, policies} ->
         policies
-        |> Enum.map(fn [key | attrs] -> [String.to_atom(key) | attrs] end)
+        |> Enum.map(&policy_key_to_atom!/1)
         |> Enum.filter(fn [key | _] -> Model.has_policy_key?(m, key) end)
         |> Enum.map(fn [key | attrs] -> {key, attrs} end)
         |> Enum.reduce(enforcer, &load_policy!(&2, &1))
@@ -868,7 +868,7 @@ defmodule Casbin.Enforcer do
     case PersistAdapter.load_policies(adapter) do
       {:ok, policies} ->
         policies
-        |> Enum.map(fn [key | attrs] -> [String.to_atom(key) | attrs] end)
+        |> Enum.map(&policy_key_to_atom!/1)
         |> Enum.filter(fn [key | _] -> Model.has_role_mapping?(m, key) end)
         |> Enum.map(fn
           [name, r1, r2] -> {name, r1, r2}
@@ -897,7 +897,7 @@ defmodule Casbin.Enforcer do
       when is_binary(fname) do
     fname
     |> ReadonlyFileAdapter.read_policy_file()
-    |> Enum.map(fn [key | attrs] -> [String.to_atom(key) | attrs] end)
+    |> Enum.map(&policy_key_to_atom!/1)
     |> Enum.filter(fn [key | _] -> Model.has_role_mapping?(m, key) end)
     |> Enum.map(fn
       [name, r1, r2] -> {name, r1, r2}
@@ -1695,6 +1695,13 @@ defmodule Casbin.Enforcer do
   #
   # Helpers
   #
+
+  defp policy_key_to_atom!(["" | _] = rule) do
+    raise ArgumentError,
+      message: "invalid policy rule #{inspect(Enum.join(rule, ", "))}: missing policy type"
+  end
+
+  defp policy_key_to_atom!([key | attrs]), do: [String.to_atom(key) | attrs]
 
   defp init_env do
     %{

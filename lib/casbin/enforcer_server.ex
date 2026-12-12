@@ -400,18 +400,24 @@ defmodule Casbin.EnforcerServer do
     new_enforcer = enforcer |> Enforcer.load_policies!()
     :ets.insert(:enforcers_table, {self_name(), new_enforcer})
     {:reply, :ok, new_enforcer}
+  rescue
+    e in ArgumentError -> {:reply, {:error, Exception.message(e)}, enforcer}
   end
 
   def handle_call({:load_policies, pfile}, _from, enforcer) do
     new_enforcer = enforcer |> Enforcer.load_policies!(pfile)
     :ets.insert(:enforcers_table, {self_name(), new_enforcer})
     {:reply, :ok, new_enforcer}
+  rescue
+    e in ArgumentError -> {:reply, {:error, Exception.message(e)}, enforcer}
   end
 
   def handle_call({:load_filtered_policies, filter}, _from, enforcer) do
     new_enforcer = enforcer |> Enforcer.load_filtered_policies!(filter)
     :ets.insert(:enforcers_table, {self_name(), new_enforcer})
     {:reply, :ok, new_enforcer}
+  rescue
+    e in ArgumentError -> {:reply, {:error, Exception.message(e)}, enforcer}
   end
 
   def handle_call({:list_policies, criteria}, _from, enforcer) do
@@ -449,12 +455,16 @@ defmodule Casbin.EnforcerServer do
     new_enforcer = enforcer |> Enforcer.load_mapping_policies!()
     :ets.insert(:enforcers_table, {self_name(), new_enforcer})
     {:reply, :ok, new_enforcer}
+  rescue
+    e in ArgumentError -> {:reply, {:error, Exception.message(e)}, enforcer}
   end
 
   def handle_call({:load_mapping_policies, fname}, _from, enforcer) do
     new_enforcer = enforcer |> Enforcer.load_mapping_policies!(fname)
     :ets.insert(:enforcers_table, {self_name(), new_enforcer})
     {:reply, :ok, new_enforcer}
+  rescue
+    e in ArgumentError -> {:reply, {:error, Exception.message(e)}, enforcer}
   end
 
   def handle_call({:remove_mapping_policy, mapping}, _from, enforcer) do

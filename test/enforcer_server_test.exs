@@ -141,4 +141,42 @@ defmodule Casbin.EnforcerServerTest do
         wait_until_restarted(ename, old_pid, attempts - 1)
     end
   end
+
+  describe "loading a rule without a policy type" do
+    setup do
+      path =
+        Path.join(
+          System.tmp_dir!(),
+          "casbin_missing_ptype_#{:erlang.unique_integer([:positive])}.csv"
+        )
+
+      File.write!(path, "p, carol, blog_post, read\n, bob, blog_post, delete\n")
+      on_exit(fn -> File.rm(path) end)
+      {:ok, bad_pfile: path}
+    end
+
+    test "Enforcer raises an error naming the rule", %{bad_pfile: bad_pfile} do
+      {:ok, e} = Casbin.Enforcer.init(@cfile)
+
+      assert_raise ArgumentError,
+                   ~s(invalid policy rule ", bob, blog_post, delete": missing policy type),
+                   fn -> Casbin.Enforcer.load_policies!(e, bad_pfile) end
+
+      assert_raise ArgumentError, fn -> Casbin.Enforcer.load_mapping_policies!(e, bad_pfile) end
+    end
+
+    test "EnforcerServer returns an error and keeps the previous policies",
+         %{ename: ename, bad_pfile: bad_pfile} do
+      {:ok, pid} = EnforcerSupervisor.start_enforcer(ename, @cfile)
+      :ok = EnforcerServer.load_policies(ename, @pfile)
+
+      assert {:error, message} = EnforcerServer.load_policies(ename, bad_pfile)
+      assert message =~ "missing policy type"
+      assert {:error, _} = EnforcerServer.load_mapping_policies(ename, bad_pfile)
+
+      assert Process.alive?(pid)
+      assert EnforcerServer.allow?(ename, ["alice", "blog_post", "create"]) === true
+      assert EnforcerServer.allow?(ename, ["carol", "blog_post", "read"]) === false
+    end
+  end
 end
