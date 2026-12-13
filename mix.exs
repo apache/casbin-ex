@@ -63,7 +63,6 @@ defmodule Casbin.MixProject do
 
   defp package() do
     [
-      name: "apache_casbin",
       files: ~w(lib guides .formatter.exs .credo.exs mix.exs README.md LICENSE NOTICE DISCLAIMER),
       licenses: ["Apache-2.0"],
       links: %{
