@@ -21,7 +21,7 @@ defmodule Casbin.MixProject do
   def project do
     [
       app: :casbin,
-      version: "1.14.0",
+      version: "1.14.1",
       elixir: "~> 1.15",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
@@ -63,7 +63,6 @@ defmodule Casbin.MixProject do
 
   defp package() do
     [
-      name: "apache_casbin",
       files: ~w(lib guides .formatter.exs .credo.exs mix.exs README.md LICENSE NOTICE DISCLAIMER),
       licenses: ["Apache-2.0"],
       links: %{
