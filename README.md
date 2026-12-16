@@ -59,9 +59,9 @@ The Hex package and OTP application are both named `casbin`.
 Elixir modules remain under `Casbin.*`.
 
 Version 1.14 requires Elixir 1.15 or later and Ecto SQL 3.14. Its dependency
-constraints require Ecto 3.14.3 or later in the 3.14 series and Decimal 3.1.2
-or later in the 3.x series. Applications upgrading from earlier versions must
-also check their other Ecto and Decimal dependency constraints.
+constraints require Ecto 3.14.3 or later in the 3.14 series, DBConnection 2.10.3
+or later in the 2.x series, and Decimal 3.2.1 or later in the 3.x series.
+Check these constraints against your application before upgrading.
 
 After publication, use the following dependency in `mix.exs`:
 
