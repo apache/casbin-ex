@@ -50,7 +50,8 @@ defmodule Casbin.MixProject do
     [
       {:ecto_sql, "~> 3.14"},
       {:ecto, "~> 3.14.3"},
-      {:decimal, "~> 3.1 and >= 3.1.2"},
+      {:db_connection, "~> 2.10 and >= 2.10.3"},
+      {:decimal, "~> 3.2 and >= 3.2.1"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:git_hooks, "~> 0.7.3", only: [:dev], runtime: false},
       {:ex_doc, ">= 0.0.0", only: :dev, runtime: false}
