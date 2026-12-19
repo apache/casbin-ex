@@ -29,7 +29,7 @@ the code, it does indicate that the project has yet to be fully endorsed by
 the ASF.
 
 [![GitHub Actions](https://github.com/apache/casbin-ex/actions/workflows/ci.yml/badge.svg)](https://github.com/apache/casbin-ex/actions/workflows/ci.yml)
-[![Hex.pm](https://img.shields.io/hexpm/v/apache_casbin.svg)](https://hex.pm/packages/apache_casbin)
+[![Hex.pm](https://img.shields.io/hexpm/v/casbin.svg)](https://hex.pm/packages/casbin)
 [![Release](https://img.shields.io/github/release/apache/casbin-ex.svg)](https://github.com/apache/casbin-ex/releases/latest)
 [![Discord](https://img.shields.io/discord/1022748306096537660?logo=discord&label=discord&color=5865F2)](https://discord.gg/S5UjpzGZjN)
 
@@ -55,9 +55,8 @@ https://casbin.org/docs/overview
 
 ## Installation
 
-The Apache package is named `apache_casbin` on Hex. The OTP application remains
-`:casbin`, and Elixir modules remain `Casbin.*`. Version 1.14.0 is being prepared;
-the new package will be available after release approval and publication.
+The Hex package and OTP application are both named `casbin`.
+Elixir modules remain under `Casbin.*`.
 
 Version 1.14 requires Elixir 1.15 or later and Ecto SQL 3.14. Its dependency
 constraints require Ecto 3.14.3 or later in the 3.14 series and Decimal 3.1.2
@@ -69,16 +68,12 @@ After publication, use the following dependency in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:casbin, "~> 1.14", hex: :apache_casbin}
+    {:casbin, "~> 1.14"}
   ]
 end
 ```
 
-When migrating, replace the old `{:casbin, ...}` Hex dependency and update the
-lockfile. Use one Casbin package throughout the dependency graph; the old and
-new packages provide the same OTP application and modules and cannot be used
-as separate implementations in one application. Historical `casbin` releases
-remain unchanged.
+Existing users can update the version constraint and run `mix deps.update casbin`.
 
 Or install from GitHub:
 
