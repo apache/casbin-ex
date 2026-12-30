@@ -65,3 +65,24 @@ GitHub write/tag access, ASF distribution access, signing/KEYS and Hex ownership
 are separate capabilities. Verify PPMC platform administration separately.
 Never perform a real publication to test access. A workflow rerun produces
 another development artifact, not permission to replace reviewed originals.
+
+## Manual Hex workflow
+
+Before the first run, have a repository administrator restrict the GitHub
+environment `hex` to the `master` branch and configure deployment review.
+A full owner of the existing [casbin package](https://hex.pm/packages/casbin)
+with two-factor authentication can then add a [workload identity](https://hex.pm/docs/workload-identity)
+under Settings > Workload identities. Set repository owner to `apache`,
+repository to `casbin-ex`, workflow to `publish-hex.yml` and environment to
+`hex`. No long-lived Hex API key is needed.
+
+After step 6, run **Publish approved Hex package** on `master` with the final
+tag and the lowercase SHA-512 recorded for the voted source. Leave **publish**
+unchecked to verify without upload access. Review the package output and
+confirm the vote, tag, digest and absence of any pending Hex upload. Start
+a fresh run with the same inputs and **publish** checked to publish only the
+package. The protected job repeats verification against the ASF downloads.
+
+Check the job log for staged publishing and complete any required Hex approval.
+Verify the public package as in step 7 before marking the release complete.
+Never start a second upload while the first is pending or its outcome is unclear.
