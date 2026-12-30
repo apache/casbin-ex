@@ -1,0 +1,81 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements. See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership. The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License. You may obtain a copy of the License at
+#
+#   https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: Publish approved Hex package
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Approved final tag (vX.Y.Z)
+        required: true
+        type: string
+      sha512:
+        description: SHA-512 of the exact source archive approved in the vote
+        required: true
+        type: string
+      publish:
+        description: Publish to Hex after verification (leave unchecked for a dry run)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-hex
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+  SOURCE_SHA512: ${{ inputs.sha512 }}
+
+jobs:
+  verify:
+    if: github.repository == 'apache/casbin-ex' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Elixir and Hex
+        run: &setup |
+          sudo apt-get update -q
+          sudo apt-get install -y erlang-nox elixir
+          elixir -e 'true = String.to_integer(System.otp_release()) >= 27'
+          mix local.hex 2.7.0 --force
+      - name: Verify approved source and dry-run package publication
+        run: bash scripts/publish_hex.sh "$TAG" "$SOURCE_SHA512"
+
+  publish:
+    needs: verify
+    if: inputs.publish && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: hex
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Elixir and Hex
+        run: *setup
+      - name: Recheck approved source and publish only the package
+        run: bash scripts/publish_hex.sh "$TAG" "$SOURCE_SHA512" --publish
